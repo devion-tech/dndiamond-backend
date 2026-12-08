@@ -1,5 +1,6 @@
 import { errorHandler, getPagination, success } from "../helpers/response.js";
 import * as productService from "../services/product.js";
+import { createDiamondProductValidation } from "../validation/product.js";
 
 /* Create profuct by admin API */
 export const createProduct = async (req, res) => {
@@ -11,6 +12,63 @@ export const createProduct = async (req, res) => {
     return success(res, result.data, "Product Added successfully", 201);
   } catch (error) {
     return errorHandler(res, "Internal server error", 500);
+  }
+};
+
+/* Import diamond products in bulk */
+export const bulkCreateDiamondProducts = async (req, res, next) => {
+  try {
+    const results = [];
+
+    for (const [index, product] of req.body.products.entries()) {
+      const { error, value } = createDiamondProductValidation.validate(product, {
+        abortEarly: false,
+      });
+
+      if (error) {
+        results.push({
+          row: index + 1,
+          success: false,
+          errors: error.details.map((detail) => ({
+            field: detail.path.join(".") || "product",
+            message: detail.message,
+          })),
+        });
+        continue;
+      }
+
+      const result = await productService.createProduct(value);
+      if (!result.success) {
+        results.push({
+          row: index + 1,
+          success: false,
+          errors: [{ field: "product", message: result.message }],
+        });
+        continue;
+      }
+
+      results.push({
+        row: index + 1,
+        success: true,
+        product_id: result.data._id,
+      });
+    }
+
+    const importedCount = results.filter((result) => result.success).length;
+    const failedCount = results.length - importedCount;
+
+    return success(
+      res,
+      {
+        total: results.length,
+        imported_count: importedCount,
+        failed_count: failedCount,
+        results,
+      },
+      "Bulk diamond import processed",
+    );
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -39,6 +97,7 @@ export const getAllProduct = async (req, res, next) => {
       skip,
       product_type: body.product_type,
       diamond_type: body.diamond_type,
+      diamond_filters: body.diamond_filters,
       filters: body.filters,
       sort_by: body.sort_by,
       search: body.search,

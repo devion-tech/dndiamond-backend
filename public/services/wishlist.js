@@ -1,7 +1,7 @@
 import { JEWELLERY } from "../helpers/constant.js";
 import Globals from "../models/globals.js";
 import Product from "../models/product.js";
-import Wishlist from "../models/Wishlist.js";
+import Wishlist from "../models/wishlist.js";
 import { calculateJewelleryPrice } from "../utills/productPrice.helper.js";
 
 /* Add wishlist by login user */
@@ -95,7 +95,17 @@ export const getWishlist = async ({ userId, page, limit, currency }) => {
     const total = wishlist.products.length;
 
     const products = wishlist.products.map((item) => {
-        const product = item.product_id.toObject();
+        const productDocument = item.product_id;
+        const product = productDocument.toObject();
+
+        if (product.product_type === "diamond") {
+            const diamondAttributes = productDocument.diamond_attributes;
+            product.diamond_attributes =
+                diamondAttributes instanceof Map
+                    ? Object.fromEntries(diamondAttributes)
+                    : diamondAttributes || {};
+        }
+
         if (product.product_type === JEWELLERY) {
             product.display_price = calculateJewelleryPrice(product, pricingSettings, currency);
         } else {

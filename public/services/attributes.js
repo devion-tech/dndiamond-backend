@@ -8,7 +8,7 @@ const typeQuery = (type) => ({
 });
 
 export const createAttribute = async (payload) => {
-  const { type, attributes } = payload;
+  const { type, attributes, diamond } = payload;
 
   const existing = await Attribute.findOne({
     ...typeQuery(type),
@@ -25,6 +25,7 @@ export const createAttribute = async (payload) => {
   const attribute = await Attribute.create({
     type,
     attributes,
+    diamond,
   });
 
   return {

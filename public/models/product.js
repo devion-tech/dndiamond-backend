@@ -143,6 +143,11 @@ const ProductSchema = new mongoose.Schema(
       ref: "Attribute",
       required: true,
     },
+    diamond_attributes: {
+      type: Map,
+      of: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
     options: [OptionSchema],
     diamonds: [DiamondSchema],
 

@@ -14,8 +14,77 @@ import Wishlist from "../models/wishlist.js";
 import { generateSlug } from "../helpers/slug.js";
 import Cart from "../models/cart.js";
 
+const requiredDiamondDropdownFields = [
+  "origin",
+  "shape",
+  "color",
+  "clarity",
+  "cut",
+  "polish",
+  "symmetry",
+  "fluorescence",
+  "certification_lab",
+  "location",
+];
+
+const requiredDiamondAttributeFields = [
+  ...requiredDiamondDropdownFields,
+  "certificate_number",
+  "rap_price_usd",
+  "discount_percent",
+  "amount_usd",
+  "depth_percent",
+  "table_percent",
+  "measurement",
+  "view_360_url",
+];
+
+const toPlainMap = (value) =>
+  value instanceof Map ? Object.fromEntries(value) : value || {};
+
+const validateDiamondAttributeValues = (attribute, diamondAttributes) => {
+  const missingFields = requiredDiamondAttributeFields.filter(
+    (field) =>
+      diamondAttributes[field] === undefined ||
+      diamondAttributes[field] === null ||
+      diamondAttributes[field] === "",
+  );
+
+  if (missingFields.length) {
+    return `Missing required diamond attributes: ${missingFields.join(", ")}`;
+  }
+
+  const diamondOptions = attribute.diamond;
+  const configuredOptions =
+    diamondOptions instanceof Map
+      ? [...diamondOptions.entries()]
+      : Object.entries(diamondOptions || {});
+  const optionsByField = new Map(configuredOptions);
+
+  const missingOptionFields = requiredDiamondDropdownFields.filter(
+    (field) => !optionsByField.get(field)?.length,
+  );
+
+  if (missingOptionFields.length) {
+    return `Diamond attribute set is missing options for: ${missingOptionFields.join(", ")}`;
+  }
+
+  for (const [field, options] of configuredOptions) {
+    const selectedValue = diamondAttributes[field];
+    const isValidSelection =
+      typeof selectedValue === "string" &&
+      options.some((option) => option.value === selectedValue);
+
+    if (!isValidSelection) {
+      return `Invalid or missing value for diamond attribute "${field}".`;
+    }
+  }
+
+  return null;
+};
+
 export const createProduct = async (payload) => {
-  const { name, category_id, sku, subcategory_id, diamond_type, attribute_id } = payload;
+  const { name, category_id, sku, subcategory_id, product_type, attribute_id } = payload;
 
   payload.slug = await generateSlug(name);
 
@@ -61,6 +130,32 @@ export const createProduct = async (payload) => {
     };
   }
 
+  const isDiamondAttribute = attribute.type.trim().toLowerCase() === "diamond";
+
+  if (product_type === "diamond" && !isDiamondAttribute) {
+    return {
+      success: false,
+      message: "Diamond products must use a diamond attribute set.",
+    };
+  }
+
+  if (product_type !== "diamond" && isDiamondAttribute) {
+    return {
+      success: false,
+      message: "Diamond attribute sets can only be used for diamond products.",
+    };
+  }
+
+  if (product_type === "diamond") {
+    const validationMessage = validateDiamondAttributeValues(
+      attribute,
+      payload.diamond_attributes,
+    );
+    if (validationMessage) {
+      return { success: false, message: validationMessage };
+    }
+  }
+
   const product = await Product.create(payload);
 
   return {
@@ -75,7 +170,16 @@ export const editProduct = async (id, payload) => {
     return { success: false, message: "Product not found" };
   }
 
-  const { slug, name, sku, category_id, subcategory_id, attribute_id } = payload;
+  const {
+    slug,
+    name,
+    sku,
+    category_id,
+    subcategory_id,
+    attribute_id,
+    product_type,
+    diamond_attributes,
+  } = payload;
 
   if (category_id) {
     const category = await Category.findOne({
@@ -103,13 +207,71 @@ export const editProduct = async (id, payload) => {
     }
   }
 
-  if (attribute_id) {
-    const attribute = await Attribute.findById(attribute_id);
+  const effectiveProductType = product_type || product.product_type;
+  if (
+    effectiveProductType !== "diamond" &&
+    diamond_attributes !== undefined
+  ) {
+    return {
+      success: false,
+      message: "Diamond attributes can only be updated for diamond products.",
+    };
+  }
+
+  if (effectiveProductType === "diamond" || attribute_id || product_type) {
+    const effectiveAttributeId = attribute_id || product.attribute_id;
+    const attribute = await Attribute.findById(effectiveAttributeId);
     if (!attribute) {
       return {
         success: false,
-        message: `Attribute with id ${attribute_id} not found`,
+        message: `Attribute with id ${effectiveAttributeId} not found`,
       };
+    }
+
+    const isDiamondAttribute = attribute.type.trim().toLowerCase() === "diamond";
+    if (effectiveProductType === "diamond" && !isDiamondAttribute) {
+      return {
+        success: false,
+        message: "Diamond products must use a diamond attribute set.",
+      };
+    }
+
+    if (effectiveProductType !== "diamond" && isDiamondAttribute) {
+      return {
+        success: false,
+        message: "Diamond attribute sets can only be used for diamond products.",
+      };
+    }
+
+    if (effectiveProductType === "diamond") {
+      const mergedDiamondAttributes = {
+        ...toPlainMap(product.diamond_attributes),
+        ...toPlainMap(diamond_attributes),
+      };
+      const validationMessage = validateDiamondAttributeValues(
+        attribute,
+        mergedDiamondAttributes,
+      );
+
+      if (validationMessage) {
+        return { success: false, message: validationMessage };
+      }
+
+      payload.diamond_attributes = mergedDiamondAttributes;
+
+      if (payload.price !== undefined && payload.price < 0) {
+        return {
+          success: false,
+          message: "Diamond price must be greater than or equal to zero.",
+        };
+      }
+
+      if (payload.weight !== undefined && payload.weight <= 0) {
+        return {
+          success: false,
+          message: "Diamond carat weight must be greater than zero.",
+        };
+      }
     }
   }
 
@@ -169,6 +331,7 @@ export const getProducts = async ({
   skip,
   product_type,
   diamond_type,
+  diamond_filters,
   filters,
   sort_by,
   search,
@@ -207,7 +370,58 @@ export const getProducts = async ({
   }
 
   if (diamond_type) {
-    filter["diamonds.type"] = diamond_type;
+    if (product_type === "diamond") {
+      filter["diamond_attributes.origin"] = {
+        $regex: `^${diamond_type}$`,
+        $options: "i",
+      };
+    } else {
+      filter["diamonds.type"] = diamond_type;
+    }
+  }
+
+  if (product_type === "diamond" && diamond_filters) {
+    const dropdownFields = [
+      "origin",
+      "shape",
+      "color",
+      "clarity",
+      "cut",
+      "polish",
+      "symmetry",
+      "fluorescence",
+      "certification_lab",
+      "location",
+    ];
+
+    for (const field of dropdownFields) {
+      const values = diamond_filters[field];
+      if (values?.length) {
+        filter[`diamond_attributes.${field}`] = { $in: values };
+      }
+    }
+
+    const caratRange = {};
+    if (diamond_filters.carat_min !== undefined) {
+      caratRange.$gte = diamond_filters.carat_min;
+    }
+    if (diamond_filters.carat_max !== undefined) {
+      caratRange.$lte = diamond_filters.carat_max;
+    }
+    if (Object.keys(caratRange).length) {
+      filter.weight = caratRange;
+    }
+
+    const priceRange = {};
+    if (diamond_filters.price_min !== undefined) {
+      priceRange.$gte = diamond_filters.price_min;
+    }
+    if (diamond_filters.price_max !== undefined) {
+      priceRange.$lte = diamond_filters.price_max;
+    }
+    if (Object.keys(priceRange).length) {
+      filter.price = priceRange;
+    }
   }
 
   const optionFilters = [];
@@ -261,8 +475,13 @@ export const getProducts = async ({
       );
     }
 
+    const productData = product.toObject();
+    if (product.product_type === "diamond") {
+      productData.diamond_attributes = toPlainMap(product.diamond_attributes);
+    }
+
     return {
-      ...product.toObject(),
+      ...productData,
       display_price: displayPrice,
       is_wishlist: user_id
         ? wishlistProductIds.has(product._id.toString())
@@ -330,6 +549,9 @@ export const getSingleProduct = async (
       message: "Product not found",
     };
   }
+
+  const productData = product.toObject();
+  productData.diamond_attributes = toPlainMap(product.diamond_attributes);
 
   const relatedProducts = await Product.find({
     _id: { $ne: product._id },
@@ -427,12 +649,13 @@ export const getSingleProduct = async (
 
     return {
       ...item.toObject(),
+      diamond_attributes: toPlainMap(item.diamond_attributes),
       display_price: displayPrice,
     };
   });
 
   return {
-    ...product.toObject(),
+    ...productData,
     options: updatedOptions,
     review_summary: {
       average_rating: Number(averageRating.toFixed(1)),
