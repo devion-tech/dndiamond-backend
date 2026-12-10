@@ -56,24 +56,25 @@ const optionSchema = Joi.object({
 });
 
 const diamondAttributesSchema = Joi.object({
-  origin: Joi.string().trim().required(),
+  origin: Joi.string().trim(),
   shape: Joi.string().trim().required(),
   color: Joi.string().trim().required(),
   clarity: Joi.string().trim().required(),
   cut: Joi.string().trim().required(),
-  polish: Joi.string().trim().required(),
-  symmetry: Joi.string().trim().required(),
+  polish: Joi.string().trim(),
+  symmetry: Joi.string().trim(),
   fluorescence: Joi.string().trim().required(),
-  certification_lab: Joi.string().trim().required(),
-  certificate_number: Joi.string().trim().required(),
-  rap_price_usd: Joi.number().min(0).required(),
-  discount_percent: Joi.number().required(),
-  amount_usd: Joi.number().min(0).required(),
-  depth_percent: Joi.number().min(0).required(),
-  table_percent: Joi.number().min(0).required(),
-  measurement: Joi.string().trim().required(),
-  location: Joi.string().trim().required(),
-  view_360_url: Joi.string().uri().required(),
+  certification_lab: Joi.string().trim(),
+  certificate_number: Joi.string().trim(),
+  rap_price_usd: Joi.number().min(0),
+  discount_percent: Joi.number(),
+  amount_usd: Joi.number().min(0),
+  depth_percent: Joi.number().min(0),
+  table_percent: Joi.number().min(0),
+  measurement: Joi.string().trim(),
+  location: Joi.string().trim(),
+  view_360_url: Joi.string().uri(),
+  length_width_ratio: Joi.number().greater(0).required(),
 }).pattern(
   Joi.string(),
   Joi.alternatives().try(
@@ -103,6 +104,7 @@ const diamondAttributesUpdateSchema = Joi.object({
   measurement: Joi.string().trim(),
   location: Joi.string().trim(),
   view_360_url: Joi.string().uri(),
+  length_width_ratio: Joi.number().greater(0),
 })
   .pattern(
     Joi.string(),

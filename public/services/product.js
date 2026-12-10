@@ -15,35 +15,40 @@ import { generateSlug } from "../helpers/slug.js";
 import Cart from "../models/cart.js";
 
 const requiredDiamondDropdownFields = [
-  "origin",
   "shape",
   "color",
   "clarity",
   "cut",
+  "fluorescence",
+];
+
+const optionalDiamondDropdownFields = [
+  "origin",
   "polish",
   "symmetry",
-  "fluorescence",
   "certification_lab",
   "location",
 ];
 
 const requiredDiamondAttributeFields = [
   ...requiredDiamondDropdownFields,
-  "certificate_number",
-  "rap_price_usd",
-  "discount_percent",
-  "amount_usd",
-  "depth_percent",
-  "table_percent",
-  "measurement",
-  "view_360_url",
+  "length_width_ratio",
 ];
 
 const toPlainMap = (value) =>
   value instanceof Map ? Object.fromEntries(value) : value || {};
 
-const validateDiamondAttributeValues = (attribute, diamondAttributes) => {
-  const missingFields = requiredDiamondAttributeFields.filter(
+const validateDiamondAttributeValues = (
+  attribute,
+  diamondAttributes,
+  { allowMissingLengthWidthRatio = false } = {},
+) => {
+  const requiredFields = allowMissingLengthWidthRatio
+    ? requiredDiamondAttributeFields.filter(
+        (field) => field !== "length_width_ratio",
+      )
+    : requiredDiamondAttributeFields;
+  const missingFields = requiredFields.filter(
     (field) =>
       diamondAttributes[field] === undefined ||
       diamondAttributes[field] === null ||
@@ -61,6 +66,10 @@ const validateDiamondAttributeValues = (attribute, diamondAttributes) => {
       : Object.entries(diamondOptions || {});
   const optionsByField = new Map(configuredOptions);
 
+  const allDiamondDropdownFields = [
+    ...requiredDiamondDropdownFields,
+    ...optionalDiamondDropdownFields,
+  ];
   const missingOptionFields = requiredDiamondDropdownFields.filter(
     (field) => !optionsByField.get(field)?.length,
   );
@@ -69,13 +78,25 @@ const validateDiamondAttributeValues = (attribute, diamondAttributes) => {
     return `Diamond attribute set is missing options for: ${missingOptionFields.join(", ")}`;
   }
 
-  for (const [field, options] of configuredOptions) {
+  for (const field of allDiamondDropdownFields) {
     const selectedValue = diamondAttributes[field];
+    if (
+      selectedValue === undefined ||
+      selectedValue === null ||
+      selectedValue === ""
+    ) {
+      continue;
+    }
+
+    const options = optionsByField.get(field);
     const isValidSelection =
       typeof selectedValue === "string" &&
-      options.some((option) => option.value === selectedValue);
+      options?.some((option) => option.value === selectedValue);
 
     if (!isValidSelection) {
+      if (!options?.length) {
+        return `Diamond attribute set is missing options for: ${field}`;
+      }
       return `Invalid or missing value for diamond attribute "${field}".`;
     }
   }
@@ -248,9 +269,15 @@ export const editProduct = async (id, payload) => {
         ...toPlainMap(product.diamond_attributes),
         ...toPlainMap(diamond_attributes),
       };
+      const existingDiamondAttributes = toPlainMap(product.diamond_attributes);
       const validationMessage = validateDiamondAttributeValues(
         attribute,
         mergedDiamondAttributes,
+        {
+          allowMissingLengthWidthRatio:
+            existingDiamondAttributes.length_width_ratio === undefined &&
+            mergedDiamondAttributes.length_width_ratio === undefined,
+        },
       );
 
       if (validationMessage) {
